@@ -253,6 +253,8 @@ type CreateOptions struct {
 	Policy    []byte
 	Providers []string
 	Env       map[string]string
+	// Mount, when set, bind-mounts a host directory into the sandbox.
+	Mount *Mount
 }
 
 // CreateSandbox creates a sandbox whose main process only keeps it alive.
@@ -278,6 +280,13 @@ func (c *Client) CreateSandbox(ctx context.Context, opts CreateOptions) error {
 	}
 	for _, k := range sortedKeys(opts.Env) {
 		args = append(args, "--env", k+"="+opts.Env[k])
+	}
+	if opts.Mount != nil {
+		driverConfig, err := driverConfigJSON(*opts.Mount)
+		if err != nil {
+			return err
+		}
+		args = append(args, "--driver-config-json", driverConfig)
 	}
 	args = append(args, "--detach", "--", "sleep", "infinity")
 	_, err = c.Runner.Output(ctx, nil, args...)

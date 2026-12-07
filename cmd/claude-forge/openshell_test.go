@@ -262,3 +262,64 @@ func TestNewOpenShellManager(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+func TestOpenShellStartMountCurrentDir(t *testing.T) {
+	withCwd := func(t *testing.T, dir string, err error) {
+		t.Helper()
+		orig := getwd
+		t.Cleanup(func() { getwd = orig })
+		getwd = func() (string, error) { return dir, err }
+	}
+	project := filepath.Join(t.TempDir(), "my-blog")
+	require.NoError(t, os.Mkdir(project, 0o755))
+	project, err := filepath.EvalSymlinks(project)
+	require.NoError(t, err)
+	off := false
+
+	tests := []struct {
+		name      string
+		cfg       func(*config.Config)
+		args      []string
+		cwd       string
+		cwdErr    error
+		wantMount bool
+		wantErr   string
+	}{
+		{name: "on by default", cwd: project, wantMount: true},
+		{name: "flag turns it off", args: []string{"--no-mount-current-dir"}, cwd: project},
+		{name: "config turns it off", cfg: func(c *config.Config) { c.OpenShell.MountCurrentDir = &off }, cwd: project},
+		{name: "getwd fails", cwdErr: errors.New("gone"), wantErr: "failed to get the current directory"},
+		{name: "home refused", cwd: "home", wantErr: "is the home directory or contains it"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := config.DefaultConfig()
+			if tt.cfg != nil {
+				tt.cfg(cfg)
+			}
+			runner := withFakeOpenShellConfig(t, cfg)
+			cwd := tt.cwd
+			if cwd == "home" {
+				m, err := newOpenShellManager()
+				require.NoError(t, err)
+				cwd = m.HomeDir
+			}
+			withCwd(t, cwd, tt.cwdErr)
+
+			_, err := runOpenShell(t, append([]string{"start", "new1"}, tt.args...)...)
+			calls := strings.Join(runner.calls, "\n")
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				assert.NotContains(t, calls, "sandbox create")
+				return
+			}
+			require.NoError(t, err)
+			if tt.wantMount {
+				assert.Contains(t, calls, `--driver-config-json {"docker":{"mounts":[{"read_only":false,"source":"`+project+`","target":"`+layout.Workspace+`/my-blog","type":"bind"}]}`)
+			} else {
+				assert.NotContains(t, calls, "--driver-config-json")
+			}
+		})
+	}
+}

@@ -106,5 +106,11 @@ output to verify the flags exist.
   (`api.anthropic.com`, `github.com`, `api.github.com`, `uploads.github.com`)
   or wildcards that match them: OpenShell rejects overlapping endpoints that
   disagree on inspection
+- `openshell start` bind-mounts the current directory (`openshell.Mount`,
+  target `layout.Workspace/<base name>`) through `--driver-config-json`, with
+  identical `docker` and `podman` blocks; the gateway forwards only its own
+  driver's block. The host home directory and its ancestors are never
+  mounted. The mount is recorded in the sandbox (`mountMarker`) because
+  `connect` regenerates the agent's instructions and cannot ask the gateway
 - The host Docker socket is never mounted into the agent; the agent runs
   unprivileged unless `docker.enabled` is set (DinD needs `--privileged`)

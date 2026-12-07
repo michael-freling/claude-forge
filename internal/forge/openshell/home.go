@@ -37,6 +37,9 @@ type HomeOptions struct {
 	// FullLogin stages the account and organization IDs of the host's
 	// 'claude' login (see stagedOAuthAccountFile), which Remote Control needs.
 	FullLogin bool
+	// Mount is the sandbox's host mount (nil for none). It is described in
+	// the agent's instructions and recorded in mountMarker for connect.
+	Mount *Mount
 }
 
 // claudeSubdirs are copied from the host's ~/.claude into the sandbox.
@@ -97,7 +100,17 @@ func StageHome(stageDir string, opts HomeOptions) error {
 		}
 	}
 
-	memory := Memory(opts.Network, opts.GitHubToken, opts.PushRepos)
+	if opts.Mount != nil {
+		marker, err := json.Marshal(opts.Mount)
+		if err != nil {
+			return fmt.Errorf("failed to marshal %s: %w", mountMarker, err)
+		}
+		if err := os.WriteFile(filepath.Join(stageDir, mountMarker), append(marker, '\n'), 0o644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", mountMarker, err)
+		}
+	}
+
+	memory := Memory(opts.Network, opts.GitHubToken, opts.PushRepos, opts.Mount)
 	if hostMemory, err := os.ReadFile(filepath.Join(opts.ClaudeDir, "CLAUDE.md")); err == nil {
 		memory += "\n" + string(hostMemory)
 	}
