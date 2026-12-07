@@ -23,17 +23,17 @@ import (
 func TestMemory(t *testing.T) {
 	network := "Only some hosts are reachable: Anthropic and api.example.com."
 
-	noToken := Memory(network, false, nil)
+	noToken := Memory(network, false, nil, nil)
 	assert.Contains(t, noToken, layout.Workspace)
 	assert.Contains(t, noToken, "## Network access is an allowlist\n\n"+network+"\nOther hosts fail")
 	assert.Contains(t, noToken, "only public repositories")
 	assert.NotContains(t, noToken, "$GITHUB_TOKEN")
 
-	token := Memory(network, true, nil)
+	token := Memory(network, true, nil, nil)
 	assert.Contains(t, token, "$GITHUB_TOKEN")
 	assert.NotContains(t, token, "allowed only for these repositories")
 
-	scoped := Memory(network, true, []string{"octo/demo"})
+	scoped := Memory(network, true, []string{"octo/demo"}, nil)
 	assert.Contains(t, scoped, "- octo/demo")
 }
 

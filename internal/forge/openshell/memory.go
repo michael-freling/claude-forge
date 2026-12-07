@@ -11,8 +11,9 @@ import (
 // in a sandbox with its own workspace, which network access it has, and how
 // GitHub credentials work.
 //
-// network summarizes the reachable hosts (spec.DescribeNetwork).
-func Memory(network string, githubToken bool, pushRepos []string) string {
+// network summarizes the reachable hosts (spec.DescribeNetwork). mount is the
+// host directory mounted into the sandbox, nil for none.
+func Memory(network string, githubToken bool, pushRepos []string, mount *Mount) string {
 	var b strings.Builder
 	b.WriteString(`# OpenShell sandbox (claude-forge)
 
@@ -23,10 +24,21 @@ func Memory(network string, githubToken bool, pushRepos []string) string {
 ## You are running in a sandbox, not on the host
 
 This session runs in an OpenShell sandbox, not on the user's machine. Its
-filesystem, installed packages, processes and network are its own. Nothing on
+filesystem, installed packages, processes and network are its own. `)
+	if mount == nil {
+		b.WriteString(`Nothing on
 the user's machine is mounted here, so never assume a file, tool or service
 from their machine is reachable.
-
+`)
+	} else {
+		b.WriteString("The one\nexception is `" + mount.Target + "`: the user's directory `" + mount.Source + "`\n" +
+			`on their machine, bind-mounted read-write. Changes there are made directly in
+the user's files, which they see at once and may be editing too, including
+uncommitted work: never discard, reset or clean what you did not create.
+Nothing else from their machine is reachable.
+`)
+	}
+	b.WriteString(`
 ## Work in ` + "`" + layout.Workspace + "`" + `
 
 ` + "`" + layout.Workspace + "`" + ` is this sandbox's persistent workspace: it survives
@@ -35,9 +47,17 @@ you need into it, one directory each, for example:
 
     git clone https://github.com/<owner>/<repo>.git ` + layout.Workspace + `/<repo>
 
-Several repositories can be cloned and worked on side by side. The user sees
+Several repositories can be cloned and worked on side by side. `)
+	if mount == nil {
+		b.WriteString(`The user sees
 your work through what you push (branches, pull requests), not through files on
-their machine, so push finished work and say which branch it is on. When you
+their machine, so push finished work and say which branch it is on.`)
+	} else {
+		b.WriteString("Outside\n`" + mount.Target + "`, the user sees your work only through what you push\n" +
+			`(branches, pull requests), so push finished work there and say which branch
+it is on. Work the user asks for in their own directory belongs in the mount.`)
+	}
+	b.WriteString(` When you
 name a file to the user, write it relative to its repository root.
 
 ## Network access is an allowlist
