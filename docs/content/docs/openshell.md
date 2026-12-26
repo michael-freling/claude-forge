@@ -128,6 +128,9 @@ machine:
   the Docker runtime: MCP servers, plugins and OpenTelemetry exporters. The
   plugins and marketplaces the sandbox installed itself are kept.
 
+- each file in `openshell.uploads`, with its permission bits (a `0600` file
+  stays `0600`). See [Uploading files](#uploading-files).
+
 `start` also seeds `~/.claude.json` (onboarding done, your theme, the workspace
 trusted) and `~/.gitconfig` (your global git `user.name`/`user.email`, and a
 credential helper for GitHub over HTTPS). After that the sandbox owns them, so
@@ -174,6 +177,12 @@ openshell:
   # policy_file: sandbox-policy.yaml
   # Bind-mount the directory 'openshell start' runs from (default: true).
   mount_current_dir: true
+  # Host files copied into every sandbox on start and every connect.
+  # source: ~ is your home, relative is relative to ~/.config/claude-forge.
+  # target: ~/... or an absolute path, inside the sandbox home.
+  uploads:
+    - source: ~/.kube/claude-forge-sandbox.yaml
+      target: ~/.kube/config
 ```
 
 With `push_repos` set, the agent can still read and clone any repository the
@@ -186,6 +195,31 @@ token can access, but OpenShell blocks the following:
 
 The setting takes effect for sandboxes created afterwards. Running sandboxes
 keep the rules they started with.
+
+## Uploading files
+
+`openshell.uploads` copies host files into every sandbox: on `start`, and again
+on every `connect`, so a file you change on your machine, such as a rotated
+token, reaches existing sandboxes the next time you connect. Each entry is a
+single file; its parent directories are created in the sandbox.
+
+```yaml
+openshell:
+  uploads:
+    - source: ~/.kube/claude-forge-sandbox.yaml   # a kubeconfig made for the agent
+      target: ~/.kube/config
+```
+
+- **Everything listed reaches the agent.** Upload credentials made for it, never
+  your own: for Kubernetes, a kubeconfig holding only a ServiceAccount token whose
+  RBAC grants what the agent needs, not a copy of `~/.kube/config`.
+- A missing source, or one that is a directory, prints a warning and is skipped.
+  A failed upload into the sandbox stops `start`/`connect`.
+- The target must be inside the sandbox home. Uploads run after claude-forge's own
+  files, so pointing one at `~/.claude/...` or `~/.gitconfig` overwrites them.
+- A host service the file points at still needs a network rule, for example
+  `host.openshell.internal:16443` under `openshell.policy.allow` for a local
+  MicroK8s API server.
 
 ## Mounting the current directory
 
