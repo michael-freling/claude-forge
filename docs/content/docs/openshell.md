@@ -170,8 +170,9 @@ openshell:
       - db.example.com:5432
     read_only:         # GET, HEAD and OPTIONS only
       - docs.example.com
-    passthrough:       # raw TCP, TLS end to end (not terminated by OpenShell)
+    passthrough:       # TLS end to end (not terminated by OpenShell)
       - host.openshell.internal:16443
+      - 34.71.82.245:443    # an IP address works too, e.g. a GKE API endpoint
     disable:           # built-in groups to drop
       - aws
   # Or replace it: a full OpenShell policy, used verbatim.
@@ -298,9 +299,11 @@ change it:
   certificate against public CAs. A service with a private or self-signed CA,
   such as a local Kubernetes API server, fails that check: list it under
   `passthrough` (`protocol: tcp`, `tls: skip`), so the client completes TLS
-  with the server itself. Passthrough entries must be hostnames: OpenShell
-  rejects an IP address for raw TCP, so publish a DNS name for a server you
-  only know by IP. Services on your machine are reached as
+  with the server itself. A hostname becomes a raw TCP endpoint
+  (`protocol: tcp`); an IP address, such as a GKE control plane's public
+  endpoint, is written without a protocol, because OpenShell refuses IP
+  addresses for `protocol: tcp` but relays them on its proxy path, still
+  without terminating TLS. Services on your machine are reached as
   `host.openshell.internal`, for example `host.openshell.internal:16443` for
   MicroK8s.
 - **Replace it** with `openshell.policy_file`, a complete

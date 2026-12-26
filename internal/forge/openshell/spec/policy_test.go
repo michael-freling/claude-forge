@@ -61,7 +61,7 @@ func TestBuildPolicyCustom(t *testing.T) {
 		Custom: PolicyConfig{
 			Allow:       []string{"api.example.com", "**.Example.org", "db.example.com:5432"},
 			ReadOnly:    []string{"docs.example.com", "docs.example.com:8443"},
-			Passthrough: []string{"host.openshell.internal:16443"},
+			Passthrough: []string{"host.openshell.internal:16443", "34.71.82.245:443"},
 			Disable:     []string{"aws", "gcp"},
 		},
 	})
@@ -85,9 +85,13 @@ func TestBuildPolicyCustom(t *testing.T) {
 		Binaries:  anyBinary,
 	}, p.NetworkPolicies[customReadOnlyKey])
 	assert.Equal(t, NetworkRule{
-		Name:      "custom-passthrough",
-		Endpoints: []Endpoint{{Host: "host.openshell.internal", Port: 16443, Protocol: "tcp", TLS: "skip"}},
-		Binaries:  anyBinary,
+		Name: "custom-passthrough",
+		Endpoints: []Endpoint{
+			{Host: "host.openshell.internal", Port: 16443, Protocol: "tcp", TLS: "skip"},
+			// An IP literal cannot be protocol: tcp in OpenShell.
+			{Host: "34.71.82.245", Port: 443, TLS: "skip"},
+		},
+		Binaries: anyBinary,
 	}, p.NetworkPolicies[customPassthroughKey])
 
 	out, err := p.Render()

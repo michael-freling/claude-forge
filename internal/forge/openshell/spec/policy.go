@@ -6,6 +6,7 @@ package spec
 
 import (
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 
@@ -291,7 +292,13 @@ func BuildPolicy(opts PolicyOptions) (*Policy, error) {
 			return nil, err
 		}
 		for i := range eps {
-			eps[i].Protocol, eps[i].TLS = "tcp", "skip"
+			eps[i].TLS = "skip"
+			// OpenShell rejects an IP literal on a protocol: tcp endpoint
+			// ("direct IP connections bypass policy DNS"), but relays one
+			// without a protocol, still without terminating TLS.
+			if net.ParseIP(eps[i].Host) == nil {
+				eps[i].Protocol = "tcp"
+			}
 		}
 		rules[customPassthroughKey] = NetworkRule{Name: "custom-passthrough", Endpoints: eps, Binaries: anyBinary}
 	}
