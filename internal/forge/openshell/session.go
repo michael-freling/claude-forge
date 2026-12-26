@@ -1,7 +1,8 @@
 // Package openshell runs claude-forge sessions in OpenShell sandboxes.
 //
-// Unlike the Docker runtime there is no gateway container, no git proxy and no
-// host project mount: the sandbox keeps its own persistent workspace, the agent
+// Unlike the Docker runtime there is no gateway container and no git proxy:
+// the sandbox keeps its own persistent workspace, optionally with the host
+// directory start ran from bind-mounted into it (see Mount), the agent
 // clones whatever repositories it needs into it, and network access comes from
 // a generated OpenShell policy. Credentials are OpenShell providers, so the
 // sandbox only ever sees placeholders that OpenShell swaps for the real values
@@ -239,6 +240,9 @@ type StartOptions struct {
 	// RemoteControl starts Claude Code with Remote Control, named after the
 	// sandbox. It needs a full 'claude' login on the host.
 	RemoteControl bool
+	// Mount bind-mounts a host directory into a new sandbox (start only; a
+	// sandbox's mounts are fixed when it is created).
+	Mount *Mount
 }
 
 // Start creates a sandbox, clones the repositories and installs the plugins
@@ -285,16 +289,29 @@ func (m *Manager) Start(ctx context.Context, opts StartOptions) error {
 		image = m.Config.Images.Agent
 	}
 	m.logf("Creating sandbox %s from %s", opts.Name, image)
+	if opts.Mount != nil {
+		m.logf("Mounting %s at %s", opts.Mount.Source, opts.Mount.Target)
+	}
 	if err := m.Client.CreateSandbox(ctx, CreateOptions{
 		Name:      opts.Name,
 		Image:     image,
 		Policy:    policy,
 		Providers: providers,
+		Mount:     opts.Mount,
 	}); err != nil {
+		if opts.Mount != nil {
+			return fmt.Errorf("%w\n\n%s", err, mountSetupHint)
+		}
 		return err
 	}
 
-	if err := m.uploadHome(ctx, opts.Name, true, github, creds); err != nil {
+	mount := opts.Mount
+	if mount != nil && !m.checkMount(ctx, opts.Name, mount) {
+		m.logf("Warning: %s is not mounted in sandbox %s: the gateway's compute driver ignored the mount "+
+			"(only the docker and podman drivers support it)", mount.Source, opts.Name)
+		mount = nil
+	}
+	if err := m.uploadHome(ctx, opts.Name, true, github, creds, mount); err != nil {
 		return err
 	}
 	m.cloneRepos(ctx, opts.Name, repos)
@@ -331,15 +348,16 @@ func (m *Manager) Connect(ctx context.Context, name string, opts StartOptions) e
 		return err
 	}
 	github := m.Client.ProviderExists(ctx, GitHubProviderName)
-	if err := m.uploadHome(ctx, name, false, github, creds); err != nil {
+	if err := m.uploadHome(ctx, name, false, github, creds, m.readMount(ctx, name)); err != nil {
 		return err
 	}
 	return m.runClaude(ctx, name, true, creds, opts)
 }
 
 // uploadHome refreshes the sandbox's home directory files. With a full login
-// it also writes the sandbox's Claude login (see loginScript).
-func (m *Manager) uploadHome(ctx context.Context, name string, firstRun, github bool, creds *auth.Credentials) error {
+// it also writes the sandbox's Claude login (see loginScript). mount is the
+// sandbox's host mount, nil for none.
+func (m *Manager) uploadHome(ctx context.Context, name string, firstRun, github bool, creds *auth.Credentials, mount *Mount) error {
 	stage, err := os.MkdirTemp(m.Client.TempDir, "claude-forge-home-*")
 	if err != nil {
 		return fmt.Errorf("failed to create staging directory: %w", err)
@@ -355,6 +373,7 @@ func (m *Manager) uploadHome(ctx context.Context, name string, firstRun, github 
 		PushRepos:   m.Config.OpenShell.GitHub.PushRepos,
 		Network:     m.networkSummary(),
 		FullLogin:   creds.FullLogin(),
+		Mount:       mount,
 	}
 	if m.GitIdentity != nil {
 		opts.GitUserName, opts.GitUserEmail = m.GitIdentity()

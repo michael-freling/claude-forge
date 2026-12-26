@@ -8,12 +8,13 @@ weight: 6
 container. It is a separate runtime with a different model from
 `claude-forge start`:
 
-- **Not tied to a directory or repository.** You can run it from anywhere.
-  Each sandbox has its own persistent workspace (`~/work`). Repositories you
-  name are cloned into it when the sandbox is created, and the agent clones
-  any others it needs, several side by side.
-  Nothing on your machine is mounted, so the agent's work reaches you through
-  what it pushes.
+- **Not tied to a git repository.** Each sandbox has its own persistent
+  workspace (`~/work`). The directory you run `start` from, a git repository
+  or not, is [bind-mounted](#mounting-the-current-directory) into it, so the
+  agent edits your files directly. Repositories you name are cloned into the
+  workspace when the sandbox is created, and the agent clones any others it
+  needs, several side by side. Nothing else on your machine is mounted: work
+  outside the mount reaches you through what the agent pushes.
 - **No gateway or git proxy.** Network access comes from a generated OpenShell
   policy: an allowlist of Anthropic, GitHub, PyPI, npm, AWS, GCP, Go modules
   and a few documentation sites, which you can
@@ -50,7 +51,7 @@ claude-forge openshell delete api-work    # removes the sandbox and its workspac
 
 | Command | What it does |
 | --- | --- |
-| `openshell start <name>` | Creates a sandbox and starts Claude Code in `~/work`. Flags: `--repo owner/name` (repeatable), `-p/--prompt`, `--agent`, `--no-skip-permissions`, `--remote-control` |
+| `openshell start <name>` | Creates a sandbox, bind-mounts the current directory into it, and starts Claude Code in `~/work`. Flags: `--repo owner/name` (repeatable), `-p/--prompt`, `--agent`, `--no-skip-permissions`, `--remote-control`, `--no-mount-current-dir` |
 | `openshell connect <name>` | Runs Claude Code again with `--continue` (or in a new conversation when there is none it can continue, such as after only `claude -p` runs), starting the sandbox first if it is stopped. Flags: `--agent`, `--no-skip-permissions`, `--remote-control` |
 | `openshell list` | Lists the sandboxes claude-forge created (labelled `claude-forge=true`) |
 | `openshell stop <name>` | Stops a sandbox, keeping its workspace |
@@ -171,6 +172,8 @@ openshell:
   # Or replace it: a full OpenShell policy, used verbatim.
   # Cannot be combined with openshell.policy.
   # policy_file: sandbox-policy.yaml
+  # Bind-mount the directory 'openshell start' runs from (default: true).
+  mount_current_dir: true
 ```
 
 With `push_repos` set, the agent can still read and clone any repository the
@@ -183,6 +186,60 @@ token can access, but OpenShell blocks the following:
 
 The setting takes effect for sandboxes created afterwards. Running sandboxes
 keep the rules they started with.
+
+## Mounting the current directory
+
+`openshell start` bind-mounts the directory it runs from into the new sandbox,
+read-write, at `~/work/<directory name>`. It does not matter whether the
+directory is a git repository. The agent works on your files in place, with
+your uncommitted changes, and you see its edits as it makes them. The agent's
+instructions name the mount and tell it not to discard work it did not create.
+
+```bash
+cd ~/src/my-blog
+claude-forge openshell start blog    # mounted at ~/work/my-blog
+```
+
+- **The mount is fixed when the sandbox is created.** `connect` keeps it,
+  wherever you run `connect` from. To mount a different directory, start a new
+  sandbox.
+- **Turn it off** for one sandbox with `--no-mount-current-dir`, or for all
+  of them with `openshell.mount_current_dir: false`.
+- **Your home directory is never mounted**, nor any directory that contains
+  it (such as `/`). Running `start` from there fails; pass
+  `--no-mount-current-dir` or `cd` into a project first.
+- **Symlinks are resolved**: the real path is mounted.
+- **File ownership:** the sandbox runs as UID 1000. If your host user has a
+  different UID, the agent may be unable to write to the mount, and git may
+  report "dubious ownership".
+
+### Gateway setup
+
+OpenShell refuses host bind mounts unless the gateway allows them. Add this to
+the gateway's configuration and restart it:
+
+```toml
+[openshell.drivers.docker]           # or [openshell.drivers.podman]
+allow_driver_config = true
+enable_bind_mounts = true
+
+[openshell.drivers.docker.resource_admission]
+enabled = false
+```
+
+`allow_driver_config` lets claude-forge send the mount with the sandbox
+(`openshell sandbox create --driver-config-json`), `enable_bind_mounts` allows
+host paths, and resource admission has to be off because it rejects raw bind
+mounts. If the gateway is not set up this way, `start` fails with these
+instructions. Only the Docker and Podman drivers take the mount: with another
+driver, the sandbox is created without it and `start` prints a warning.
+
+OpenShell warns that host bind mounts can weaken the sandbox's isolation and
+filesystem controls. The sandbox can read and write everything under the
+mounted directory, and only that directory.
+
+The host path is resolved by the gateway's container runtime, so the gateway
+must run on the machine you run `start` on.
 
 ## Customizing the network policy
 

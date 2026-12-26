@@ -49,7 +49,8 @@ type Config struct {
 
 // OpenShellConfig configures `claude-forge openshell` sessions, which run in
 // OpenShell sandboxes instead of Docker containers: no gateway or git proxy,
-// no host project mount, and network access from a generated sandbox policy.
+// the start directory bind-mounted unless MountCurrentDir is false, and
+// network access from a generated sandbox policy.
 type OpenShellConfig struct {
 	// Gateway selects the OpenShell gateway (default: the CLI's active one).
 	Gateway string `yaml:"gateway"`
@@ -71,6 +72,16 @@ type OpenShellConfig struct {
 	// against the config directory, so it is absolute afterwards. It cannot
 	// be combined with Policy.
 	PolicyFile string `yaml:"policy_file"`
+	// MountCurrentDir bind-mounts the directory 'openshell start' runs from
+	// into the new sandbox's workspace, read-write. Nil (the key is absent)
+	// means true; see MountsCurrentDir. The gateway must allow bind mounts.
+	MountCurrentDir *bool `yaml:"mount_current_dir"`
+}
+
+// MountsCurrentDir reports whether 'openshell start' mounts the current
+// directory: openshell.mount_current_dir, true when it is not set.
+func (c OpenShellConfig) MountsCurrentDir() bool {
+	return c.MountCurrentDir == nil || *c.MountCurrentDir
 }
 
 // OpenShellGitHubConfig configures GitHub access from OpenShell sandboxes.

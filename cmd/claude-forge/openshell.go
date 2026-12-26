@@ -55,6 +55,10 @@ var newOpenShellManager = func() (*openshell.Manager, error) {
 	}, nil
 }
 
+// getwd returns the directory 'openshell start' mounts (os.Getwd; replaced in
+// tests).
+var getwd = os.Getwd
+
 const remoteControlUsage = "Start Claude Code with Remote Control, named after the sandbox (needs a 'claude' login on the host)"
 
 // remoteControlHelp explains Remote Control in sandboxes for start and connect.
@@ -71,8 +75,9 @@ func newOpenShellCmd() *cobra.Command {
 		Short: "Run Claude Code sessions in OpenShell sandboxes",
 		Long: `Run Claude Code in OpenShell sandboxes instead of Docker containers.
 
-An OpenShell session is not tied to a project directory or git repository:
-each sandbox has its own persistent workspace (~/work). 'start --repo' and
+An OpenShell session is not tied to a git repository: each sandbox has its
+own persistent workspace (~/work), into which 'start' bind-mounts the
+directory it runs from (unless --no-mount-current-dir). 'start --repo' and
 openshell.repositories clone repositories into it when the sandbox is
 created, and the agent can clone more whenever it needs them. There is
 no gateway container or git proxy. Network access comes from a generated
@@ -105,6 +110,7 @@ func newOpenShellStartCmd() *cobra.Command {
 		agent             string
 		repos             []string
 		remoteControl     bool
+		noMount           bool
 	)
 	cmd := &cobra.Command{
 		Use:   "start <name>",
@@ -115,6 +121,13 @@ workspace. Exiting Claude Code leaves the sandbox running; reconnect with
 
 Before Claude Code starts, the new sandbox is set up:
 
+  - The directory start runs from (a git repository or not) is bind-mounted
+    read-write at ~/work/<directory name>, so the agent edits your files
+    directly. The gateway must allow bind mounts (see the OpenShell page of
+    the docs). Turn it off with --no-mount-current-dir or
+    openshell.mount_current_dir: false. Your home directory, or a directory
+    containing it, is never mounted. The mount is fixed when the sandbox is
+    created: connect keeps it, wherever connect runs from.
   - The repositories in openshell.repositories and --repo are cloned into
     ~/work/<name> (~/work/<owner>-<name> when two share a name).
   - Claude Code plugins are installed: openshell.plugins, or the plugins
@@ -131,6 +144,16 @@ A repository or plugin that fails only prints a warning.
 			if err != nil {
 				return err
 			}
+			var mount *openshell.Mount
+			if m.Config.OpenShell.MountsCurrentDir() && !noMount {
+				dir, err := getwd()
+				if err != nil {
+					return fmt.Errorf("failed to get the current directory: %w", err)
+				}
+				if mount, err = openshell.CurrentDirMount(dir, m.HomeDir); err != nil {
+					return err
+				}
+			}
 			return m.Start(cmd.Context(), openshell.StartOptions{
 				Name:            args[0],
 				Prompt:          prompt,
@@ -138,9 +161,11 @@ A repository or plugin that fails only prints a warning.
 				Agent:           agent,
 				Repos:           repos,
 				RemoteControl:   remoteControl,
+				Mount:           mount,
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&noMount, "no-mount-current-dir", false, "Do not bind-mount the current directory into the sandbox (overrides openshell.mount_current_dir)")
 	cmd.Flags().BoolVar(&noSkipPermissions, "no-skip-permissions", false, "Disable --dangerously-skip-permissions")
 	cmd.Flags().StringVarP(&prompt, "prompt", "p", "", "Initial prompt to send to Claude Code")
 	cmd.Flags().StringVar(&agent, "agent", "", agentFlagUsage)

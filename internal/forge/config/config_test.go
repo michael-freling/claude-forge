@@ -548,3 +548,25 @@ func TestValidateGitHubRepo(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_OpenShellMountCurrentDir(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		want bool
+	}{
+		{name: "absent means on", yaml: "openshell:\n  image: img:1\n", want: true},
+		{name: "explicit true", yaml: "openshell:\n  mount_current_dir: true\n", want: true},
+		{name: "explicit false", yaml: "openshell:\n  mount_current_dir: false\n", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tt.yaml), 0o644))
+			cfg, err := Load(dir)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cfg.OpenShell.MountsCurrentDir())
+		})
+	}
+	assert.True(t, DefaultConfig().OpenShell.MountsCurrentDir())
+}
