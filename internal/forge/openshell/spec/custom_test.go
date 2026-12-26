@@ -82,11 +82,13 @@ func TestPolicyConfigValidate(t *testing.T) {
 				// Wildcards that cannot match a provider host.
 				"*.api.github.com", "*.foo.anthropic.com",
 			},
-			ReadOnly: []string{"docs.example.com", "pypi.org"},
-			Disable:  []string{"aws", "read_only"},
+			ReadOnly:    []string{"docs.example.com", "pypi.org"},
+			Passthrough: []string{"host.openshell.internal:16443"},
+			Disable:     []string{"aws", "read_only"},
 		}
 		assert.NoError(t, c.Validate())
 		assert.False(t, c.IsEmpty())
+		assert.False(t, PolicyConfig{Passthrough: []string{"db.example.com:5432"}}.IsEmpty())
 		assert.True(t, PolicyConfig{}.IsEmpty())
 	})
 
@@ -97,6 +99,8 @@ func TestPolicyConfigValidate(t *testing.T) {
 	}{
 		{name: "invalid allow", config: PolicyConfig{Allow: []string{"foo.*.com"}}, wantErr: []string{"allow:", "foo.*.com"}},
 		{name: "invalid read_only", config: PolicyConfig{ReadOnly: []string{"**.org"}}, wantErr: []string{"read_only:", "**.org"}},
+		{name: "invalid passthrough", config: PolicyConfig{Passthrough: []string{"127.0.0.1:16443"}}, wantErr: []string{"passthrough:", "always blocks loopback"}},
+		{name: "provider host passthrough", config: PolicyConfig{Passthrough: []string{"github.com"}}, wantErr: []string{"passthrough:", "github.com:443"}},
 		{
 			name:    "anthropic provider host",
 			config:  PolicyConfig{Allow: []string{"api.anthropic.com"}},

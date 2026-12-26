@@ -23,23 +23,31 @@ type PolicyConfig struct {
 	// ReadOnly lists hosts that only GET, HEAD and OPTIONS requests may reach,
 	// like the built-in read_only group (rule custom_read_only).
 	ReadOnly []string `yaml:"read_only"`
+	// Passthrough lists hosts reached over raw TCP with TLS left to the
+	// client (protocol: tcp, tls: skip; rule custom_passthrough). OpenShell
+	// relays the bytes without terminating TLS, so the client verifies the
+	// server's own certificate. Use it for services whose certificate OpenShell
+	// cannot verify, such as a local Kubernetes API server with a self-signed
+	// CA (host.openshell.internal:16443), or that need client certificates.
+	Passthrough []string `yaml:"passthrough"`
 	// Disable lists built-in groups (GroupNames) to drop.
 	Disable []string `yaml:"disable"`
 }
 
 // IsEmpty reports whether the config changes nothing.
 func (c PolicyConfig) IsEmpty() bool {
-	return len(c.Allow) == 0 && len(c.ReadOnly) == 0 && len(c.Disable) == 0
+	return len(c.Allow) == 0 && len(c.ReadOnly) == 0 && len(c.Passthrough) == 0 && len(c.Disable) == 0
 }
 
 // Validate checks every entry: its syntax, that it is not a destination
 // OpenShell always blocks, and that it does not overlap a provider-owned
-// endpoint. Errors name the offending key (allow, read_only or disable).
+// endpoint. Errors name the offending key (allow, read_only, passthrough or
+// disable).
 func (c PolicyConfig) Validate() error {
 	for _, list := range []struct {
 		key     string
 		entries []string
-	}{{"allow", c.Allow}, {"read_only", c.ReadOnly}} {
+	}{{"allow", c.Allow}, {"read_only", c.ReadOnly}, {"passthrough", c.Passthrough}} {
 		for _, entry := range list.entries {
 			ep, err := parseEntry(entry)
 			if err != nil {

@@ -49,7 +49,9 @@ type Endpoint struct {
 	Protocol    string `yaml:"protocol,omitempty"`
 	Access      string `yaml:"access,omitempty"`
 	Enforcement string `yaml:"enforcement,omitempty"`
-	Rules       []Rule `yaml:"rules,omitempty"`
+	// TLS "skip" relays the connection without terminating TLS.
+	TLS   string `yaml:"tls,omitempty"`
+	Rules []Rule `yaml:"rules,omitempty"`
 }
 
 // Rule is one allow rule of an inspected endpoint.
@@ -241,8 +243,9 @@ var groups = []group{
 
 // Network rule keys of the openshell.policy extensions.
 const (
-	customAllowKey    = "custom_allow"
-	customReadOnlyKey = "custom_read_only"
+	customAllowKey       = "custom_allow"
+	customReadOnlyKey    = "custom_read_only"
+	customPassthroughKey = "custom_passthrough"
 )
 
 // GroupNames returns the keys of the built-in network groups, which
@@ -256,8 +259,8 @@ func GroupNames() []string {
 }
 
 // BuildPolicy returns the sandbox policy for an OpenShell session: the
-// built-in groups minus opts.Custom.Disable, plus the custom_allow and
-// custom_read_only rules from opts.Custom.
+// built-in groups minus opts.Custom.Disable, plus the custom_allow,
+// custom_read_only and custom_passthrough rules from opts.Custom.
 func BuildPolicy(opts PolicyOptions) (*Policy, error) {
 	rules := map[string]NetworkRule{}
 	for _, g := range groups {
@@ -281,6 +284,16 @@ func BuildPolicy(opts PolicyOptions) (*Policy, error) {
 			eps[i] = readOnlyAt(ep.Host, ep.Port)
 		}
 		rules[customReadOnlyKey] = NetworkRule{Name: "custom-read-only", Endpoints: eps, Binaries: anyBinary}
+	}
+	if len(opts.Custom.Passthrough) > 0 {
+		eps, err := parseEntries(opts.Custom.Passthrough)
+		if err != nil {
+			return nil, err
+		}
+		for i := range eps {
+			eps[i].Protocol, eps[i].TLS = "tcp", "skip"
+		}
+		rules[customPassthroughKey] = NetworkRule{Name: "custom-passthrough", Endpoints: eps, Binaries: anyBinary}
 	}
 
 	return &Policy{
@@ -309,6 +322,9 @@ func DescribeNetwork(custom PolicyConfig) string {
 	reachable = append(reachable, custom.Allow...)
 	for _, h := range custom.ReadOnly {
 		reachable = append(reachable, h+" (read-only: GET, HEAD and OPTIONS)")
+	}
+	for _, h := range custom.Passthrough {
+		reachable = append(reachable, h+" (TCP, TLS end to end)")
 	}
 	if len(reachable) == 0 {
 		return "Only the Anthropic API, and GitHub when a token is configured, are reachable."

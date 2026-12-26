@@ -170,6 +170,8 @@ openshell:
       - db.example.com:5432
     read_only:         # GET, HEAD and OPTIONS only
       - docs.example.com
+    passthrough:       # raw TCP, TLS end to end (not terminated by OpenShell)
+      - host.openshell.internal:16443
     disable:           # built-in groups to drop
       - aws
   # Or replace it: a full OpenShell policy, used verbatim.
@@ -217,9 +219,12 @@ openshell:
   A failed upload into the sandbox stops `start`/`connect`.
 - The target must be inside the sandbox home. Uploads run after claude-forge's own
   files, so pointing one at `~/.claude/...` or `~/.gitconfig` overwrites them.
-- A host service the file points at still needs a network rule, for example
-  `host.openshell.internal:16443` under `openshell.policy.allow` for a local
-  MicroK8s API server.
+- A host service the file points at still needs a network rule. For a local
+  MicroK8s API server, put `host.openshell.internal:16443` under
+  `openshell.policy.passthrough` (not `allow`: OpenShell cannot verify its
+  self-signed certificate), and in the kubeconfig use
+  `server: https://host.openshell.internal:16443` with
+  `tls-server-name: kubernetes`, a name the MicroK8s certificate lists.
 
 ## Mounting the current directory
 
@@ -284,8 +289,18 @@ change it:
 
 - **Extend it** with `openshell.policy`. `allow` hosts take any traffic,
   uninspected, like the built-in groups; `read_only` hosts only `GET`, `HEAD`
-  and `OPTIONS` requests. They become the `custom_allow` and
-  `custom_read_only` rules. `disable` drops built-in groups by name.
+  and `OPTIONS` requests; `passthrough` hosts are relayed as raw TCP with TLS
+  left to the client. They become the `custom_allow`, `custom_read_only` and
+  `custom_passthrough` rules. `disable` drops built-in groups by name.
+
+  `allow` and `read_only` hosts still have their TLS terminated by OpenShell,
+  which presents its own certificate for the host and verifies the server's
+  certificate against public CAs. A service with a private or self-signed CA,
+  such as a local Kubernetes API server, fails that check: list it under
+  `passthrough` (`protocol: tcp`, `tls: skip`), so the client completes TLS
+  with the server itself. Services on your machine are reached as
+  `host.openshell.internal`, for example `host.openshell.internal:16443` for
+  MicroK8s.
 - **Replace it** with `openshell.policy_file`, a complete
   [OpenShell policy](https://github.com/NVIDIA/OpenShell) that is used
   verbatim. `~` expands to your home directory, and a relative path is
