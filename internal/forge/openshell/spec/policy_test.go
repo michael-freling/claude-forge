@@ -59,7 +59,7 @@ func TestBuildPolicyCustom(t *testing.T) {
 	p, err := BuildPolicy(PolicyOptions{
 		GitHubProvider: true,
 		Custom: PolicyConfig{
-			Allow:    []string{"api.example.com", "**.Example.org", "db.example.com:5432"},
+			Allow:       []string{"api.example.com", "**.Example.org", "db.example.com:5432"},
 			ReadOnly:    []string{"docs.example.com", "docs.example.com:8443"},
 			Passthrough: []string{"host.openshell.internal:16443"},
 			Disable:     []string{"aws", "gcp"},
@@ -129,7 +129,7 @@ func TestDescribeNetwork(t *testing.T) {
 		{
 			name: "extended",
 			custom: PolicyConfig{
-				Allow:    []string{"api.example.com", "db.example.com:5432"},
+				Allow:       []string{"api.example.com", "db.example.com:5432"},
 				ReadOnly:    []string{"docs.example.com"},
 				Passthrough: []string{"host.openshell.internal:16443"},
 				Disable:     []string{"aws", "gcp", "read_only"},
