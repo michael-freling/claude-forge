@@ -256,9 +256,13 @@ claude-forge openshell start blog    # mounted at ~/work/my-blog
 ### Gateway setup
 
 OpenShell refuses host bind mounts unless the gateway allows them. Add this to
-the gateway's configuration and restart it:
+the gateway's configuration file, usually `~/.config/openshell/gateway.toml` (or the
+file passed with `--config` / `OPENSHELL_GATEWAY_CONFIG`), and restart it:
 
 ```toml
+[openshell]
+version = 2                          # required: the gateway refuses a file without it
+
 [openshell.drivers.docker]           # or [openshell.drivers.podman]
 allow_driver_config = true
 enable_bind_mounts = true
@@ -266,6 +270,13 @@ enable_bind_mounts = true
 [openshell.drivers.docker.resource_admission]
 enabled = false
 ```
+
+- If the file already has an `[openshell.drivers.docker]` table, add the two keys to
+  it: a second copy of the same table header is invalid TOML.
+- Check the file before restarting: `openshell-gateway config preflight --path
+  ~/.config/openshell/gateway.toml`, then `systemctl --user restart openshell-gateway`.
+- Drop-in files in `gateway.d/` next to it are only read from OpenShell v0.1.12. On
+  older versions, put the settings in `gateway.toml` itself.
 
 `allow_driver_config` lets claude-forge send the mount with the sandbox
 (`openshell sandbox create --driver-config-json`), `enable_bind_mounts` allows
