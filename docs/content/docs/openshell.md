@@ -298,7 +298,9 @@ change it:
   certificate against public CAs. A service with a private or self-signed CA,
   such as a local Kubernetes API server, fails that check: list it under
   `passthrough` (`protocol: tcp`, `tls: skip`), so the client completes TLS
-  with the server itself. Services on your machine are reached as
+  with the server itself. Passthrough entries must be hostnames: OpenShell
+  rejects an IP address for raw TCP, so publish a DNS name for a server you
+  only know by IP. Services on your machine are reached as
   `host.openshell.internal`, for example `host.openshell.internal:16443` for
   MicroK8s.
 - **Replace it** with `openshell.policy_file`, a complete

@@ -24,7 +24,8 @@ type PolicyConfig struct {
 	// like the built-in read_only group (rule custom_read_only).
 	ReadOnly []string `yaml:"read_only"`
 	// Passthrough lists hosts reached over raw TCP with TLS left to the
-	// client (protocol: tcp, tls: skip; rule custom_passthrough). OpenShell
+	// client (protocol: tcp, tls: skip; rule custom_passthrough), by hostname
+	// only: OpenShell rejects IP literals for raw TCP. OpenShell
 	// relays the bytes without terminating TLS, so the client verifies the
 	// server's own certificate. Use it for services whose certificate OpenShell
 	// cannot verify, such as a local Kubernetes API server with a self-signed
@@ -55,6 +56,11 @@ func (c PolicyConfig) Validate() error {
 			}
 			if err := checkProviderOverlap(ep); err != nil {
 				return fmt.Errorf("%s: %q: %w", list.key, entry, err)
+			}
+			// OpenShell rejects raw-TCP endpoints given as an IP literal: they
+			// would bypass its policy DNS.
+			if list.key == "passthrough" && net.ParseIP(ep.Host) != nil {
+				return fmt.Errorf("%s: %q: OpenShell only allows passthrough (raw TCP) endpoints by hostname, not IP address: publish a DNS name for it", list.key, entry)
 			}
 		}
 	}

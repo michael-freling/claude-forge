@@ -100,6 +100,7 @@ func TestPolicyConfigValidate(t *testing.T) {
 		{name: "invalid allow", config: PolicyConfig{Allow: []string{"foo.*.com"}}, wantErr: []string{"allow:", "foo.*.com"}},
 		{name: "invalid read_only", config: PolicyConfig{ReadOnly: []string{"**.org"}}, wantErr: []string{"read_only:", "**.org"}},
 		{name: "invalid passthrough", config: PolicyConfig{Passthrough: []string{"127.0.0.1:16443"}}, wantErr: []string{"passthrough:", "always blocks loopback"}},
+		{name: "passthrough IP", config: PolicyConfig{Passthrough: []string{"34.71.82.245:443"}}, wantErr: []string{"passthrough:", "by hostname, not IP address"}},
 		{name: "provider host passthrough", config: PolicyConfig{Passthrough: []string{"github.com"}}, wantErr: []string{"passthrough:", "github.com:443"}},
 		{
 			name:    "anthropic provider host",
