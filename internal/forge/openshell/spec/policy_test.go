@@ -59,9 +59,10 @@ func TestBuildPolicyCustom(t *testing.T) {
 	p, err := BuildPolicy(PolicyOptions{
 		GitHubProvider: true,
 		Custom: PolicyConfig{
-			Allow:    []string{"api.example.com", "**.Example.org", "db.example.com:5432"},
-			ReadOnly: []string{"docs.example.com", "docs.example.com:8443"},
-			Disable:  []string{"aws", "gcp"},
+			Allow:       []string{"api.example.com", "**.Example.org", "db.example.com:5432"},
+			ReadOnly:    []string{"docs.example.com", "docs.example.com:8443"},
+			Passthrough: []string{"host.openshell.internal:16443", "34.71.82.245:443"},
+			Disable:     []string{"aws", "gcp"},
 		},
 	})
 	require.NoError(t, err)
@@ -83,6 +84,19 @@ func TestBuildPolicyCustom(t *testing.T) {
 		Endpoints: []Endpoint{readOnly("docs.example.com"), readOnlyAt("docs.example.com", 8443)},
 		Binaries:  anyBinary,
 	}, p.NetworkPolicies[customReadOnlyKey])
+	assert.Equal(t, NetworkRule{
+		Name: "custom-passthrough",
+		Endpoints: []Endpoint{
+			{Host: "host.openshell.internal", Port: 16443, Protocol: "tcp", TLS: "skip"},
+			// An IP literal cannot be protocol: tcp in OpenShell.
+			{Host: "34.71.82.245", Port: 443, TLS: "skip"},
+		},
+		Binaries: anyBinary,
+	}, p.NetworkPolicies[customPassthroughKey])
+
+	out, err := p.Render()
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "    custom_passthrough:\n        name: custom-passthrough\n        endpoints:\n            - host: host.openshell.internal\n              port: 16443\n              protocol: tcp\n              tls: skip\n")
 }
 
 func TestBuildPolicyInvalidEntry(t *testing.T) {
@@ -92,6 +106,7 @@ func TestBuildPolicyInvalidEntry(t *testing.T) {
 	}{
 		{name: "allow", custom: PolicyConfig{Allow: []string{"bad host"}}},
 		{name: "read_only", custom: PolicyConfig{ReadOnly: []string{"example.com:0"}}},
+		{name: "passthrough", custom: PolicyConfig{Passthrough: []string{"localhost:16443"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -118,11 +133,12 @@ func TestDescribeNetwork(t *testing.T) {
 		{
 			name: "extended",
 			custom: PolicyConfig{
-				Allow:    []string{"api.example.com", "db.example.com:5432"},
-				ReadOnly: []string{"docs.example.com"},
-				Disable:  []string{"aws", "gcp", "read_only"},
+				Allow:       []string{"api.example.com", "db.example.com:5432"},
+				ReadOnly:    []string{"docs.example.com"},
+				Passthrough: []string{"host.openshell.internal:16443"},
+				Disable:     []string{"aws", "gcp", "read_only"},
 			},
-			want: "Only some hosts are reachable: Anthropic, GitHub, PyPI, npm, api.example.com, db.example.com:5432 and docs.example.com (read-only: GET, HEAD and OPTIONS).",
+			want: "Only some hosts are reachable: Anthropic, GitHub, PyPI, npm, api.example.com, db.example.com:5432, docs.example.com (read-only: GET, HEAD and OPTIONS) and host.openshell.internal:16443 (TCP, TLS end to end).",
 		},
 		{
 			name:   "one item",

@@ -314,6 +314,9 @@ func (m *Manager) Start(ctx context.Context, opts StartOptions) error {
 	if err := m.uploadHome(ctx, opts.Name, true, github, creds, mount); err != nil {
 		return err
 	}
+	if err := m.uploadFiles(ctx, opts.Name); err != nil {
+		return err
+	}
 	m.cloneRepos(ctx, opts.Name, repos)
 	m.installPlugins(ctx, opts.Name)
 	return m.runClaude(ctx, opts.Name, false, creds, opts)
@@ -349,6 +352,9 @@ func (m *Manager) Connect(ctx context.Context, name string, opts StartOptions) e
 	}
 	github := m.Client.ProviderExists(ctx, GitHubProviderName)
 	if err := m.uploadHome(ctx, name, false, github, creds, m.readMount(ctx, name)); err != nil {
+		return err
+	}
+	if err := m.uploadFiles(ctx, name); err != nil {
 		return err
 	}
 	return m.runClaude(ctx, name, true, creds, opts)

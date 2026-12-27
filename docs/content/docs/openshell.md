@@ -128,6 +128,9 @@ machine:
   the Docker runtime: MCP servers, plugins and OpenTelemetry exporters. The
   plugins and marketplaces the sandbox installed itself are kept.
 
+- each file in `openshell.uploads`, with its permission bits (a `0600` file
+  stays `0600`). See [Uploading files](#uploading-files).
+
 `start` also seeds `~/.claude.json` (onboarding done, your theme, the workspace
 trusted) and `~/.gitconfig` (your global git `user.name`/`user.email`, and a
 credential helper for GitHub over HTTPS). After that the sandbox owns them, so
@@ -167,6 +170,9 @@ openshell:
       - db.example.com:5432
     read_only:         # GET, HEAD and OPTIONS only
       - docs.example.com
+    passthrough:       # TLS end to end (not terminated by OpenShell)
+      - host.openshell.internal:16443
+      - 34.71.82.245:443    # an IP address works too, e.g. a GKE API endpoint
     disable:           # built-in groups to drop
       - aws
   # Or replace it: a full OpenShell policy, used verbatim.
@@ -174,6 +180,12 @@ openshell:
   # policy_file: sandbox-policy.yaml
   # Bind-mount the directory 'openshell start' runs from (default: true).
   mount_current_dir: true
+  # Host files copied into every sandbox on start and every connect.
+  # source: ~ is your home, relative is relative to ~/.config/claude-forge.
+  # target: ~/... or an absolute path, inside the sandbox home.
+  uploads:
+    - source: ~/.kube/claude-forge-sandbox.yaml
+      target: ~/.kube/config
 ```
 
 With `push_repos` set, the agent can still read and clone any repository the
@@ -186,6 +198,34 @@ token can access, but OpenShell blocks the following:
 
 The setting takes effect for sandboxes created afterwards. Running sandboxes
 keep the rules they started with.
+
+## Uploading files
+
+`openshell.uploads` copies host files into every sandbox: on `start`, and again
+on every `connect`, so a file you change on your machine, such as a rotated
+token, reaches existing sandboxes the next time you connect. Each entry is a
+single file; its parent directories are created in the sandbox.
+
+```yaml
+openshell:
+  uploads:
+    - source: ~/.kube/claude-forge-sandbox.yaml   # a kubeconfig made for the agent
+      target: ~/.kube/config
+```
+
+- **Everything listed reaches the agent.** Upload credentials made for it, never
+  your own: for Kubernetes, a kubeconfig holding only a ServiceAccount token whose
+  RBAC grants what the agent needs, not a copy of `~/.kube/config`.
+- A missing source, or one that is a directory, prints a warning and is skipped.
+  A failed upload into the sandbox stops `start`/`connect`.
+- The target must be inside the sandbox home. Uploads run after claude-forge's own
+  files, so pointing one at `~/.claude/...` or `~/.gitconfig` overwrites them.
+- A host service the file points at still needs a network rule. For a local
+  MicroK8s API server, put `host.openshell.internal:16443` under
+  `openshell.policy.passthrough` (not `allow`: OpenShell cannot verify its
+  self-signed certificate), and in the kubeconfig use
+  `server: https://host.openshell.internal:16443` with
+  `tls-server-name: kubernetes`, a name the MicroK8s certificate lists.
 
 ## Mounting the current directory
 
@@ -216,9 +256,13 @@ claude-forge openshell start blog    # mounted at ~/work/my-blog
 ### Gateway setup
 
 OpenShell refuses host bind mounts unless the gateway allows them. Add this to
-the gateway's configuration and restart it:
+the gateway's configuration file, usually `~/.config/openshell/gateway.toml` (or the
+file passed with `--config` / `OPENSHELL_GATEWAY_CONFIG`), and restart it:
 
 ```toml
+[openshell]
+version = 2                          # required: the gateway refuses a file without it
+
 [openshell.drivers.docker]           # or [openshell.drivers.podman]
 allow_driver_config = true
 enable_bind_mounts = true
@@ -226,6 +270,13 @@ enable_bind_mounts = true
 [openshell.drivers.docker.resource_admission]
 enabled = false
 ```
+
+- If the file already has an `[openshell.drivers.docker]` table, add the two keys to
+  it: a second copy of the same table header is invalid TOML.
+- Check the file before restarting: `openshell-gateway config preflight --path
+  ~/.config/openshell/gateway.toml`, then `systemctl --user restart openshell-gateway`.
+- Drop-in files in `gateway.d/` next to it are only read from OpenShell v0.1.12. On
+  older versions, put the settings in `gateway.toml` itself.
 
 `allow_driver_config` lets claude-forge send the mount with the sandbox
 (`openshell sandbox create --driver-config-json`), `enable_bind_mounts` allows
@@ -250,8 +301,22 @@ change it:
 
 - **Extend it** with `openshell.policy`. `allow` hosts take any traffic,
   uninspected, like the built-in groups; `read_only` hosts only `GET`, `HEAD`
-  and `OPTIONS` requests. They become the `custom_allow` and
-  `custom_read_only` rules. `disable` drops built-in groups by name.
+  and `OPTIONS` requests; `passthrough` hosts are relayed as raw TCP with TLS
+  left to the client. They become the `custom_allow`, `custom_read_only` and
+  `custom_passthrough` rules. `disable` drops built-in groups by name.
+
+  `allow` and `read_only` hosts still have their TLS terminated by OpenShell,
+  which presents its own certificate for the host and verifies the server's
+  certificate against public CAs. A service with a private or self-signed CA,
+  such as a local Kubernetes API server, fails that check: list it under
+  `passthrough` (`protocol: tcp`, `tls: skip`), so the client completes TLS
+  with the server itself. A hostname becomes a raw TCP endpoint
+  (`protocol: tcp`); an IP address, such as a GKE control plane's public
+  endpoint, is written without a protocol, because OpenShell refuses IP
+  addresses for `protocol: tcp` but relays them on its proxy path, still
+  without terminating TLS. Services on your machine are reached as
+  `host.openshell.internal`, for example `host.openshell.internal:16443` for
+  MicroK8s.
 - **Replace it** with `openshell.policy_file`, a complete
   [OpenShell policy](https://github.com/NVIDIA/OpenShell) that is used
   verbatim. `~` expands to your home directory, and a relative path is

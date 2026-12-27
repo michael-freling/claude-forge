@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/michael-freling/claude-forge/internal/forge/layout"
 	"github.com/michael-freling/claude-forge/internal/forge/openshell/spec"
 )
 
@@ -76,6 +78,21 @@ type OpenShellConfig struct {
 	// into the new sandbox's workspace, read-write. Nil (the key is absent)
 	// means true; see MountsCurrentDir. The gateway must allow bind mounts.
 	MountCurrentDir *bool `yaml:"mount_current_dir"`
+	// Uploads are host files copied into every sandbox on start and again on
+	// every connect, such as a kubeconfig scoped for the agent. Load resolves
+	// each Source to an absolute host path and each Target to an absolute path
+	// under the sandbox home.
+	Uploads []OpenShellUpload `yaml:"uploads"`
+}
+
+// OpenShellUpload is a host file copied into sandboxes.
+type OpenShellUpload struct {
+	// Source is the host file. A leading ~ is the host home directory; a
+	// relative path is relative to the config directory.
+	Source string `yaml:"source"`
+	// Target is where the file goes in the sandbox: ~/... or an absolute path,
+	// either way inside the sandbox home (layout.Home).
+	Target string `yaml:"target"`
 }
 
 // MountsCurrentDir reports whether 'openshell start' mounts the current
@@ -116,7 +133,42 @@ func loadOpenShell(c *OpenShellConfig, configDir string) error {
 		}
 		c.PolicyFile = path
 	}
+	for i := range c.Uploads {
+		if err := resolveUpload(&c.Uploads[i], configDir); err != nil {
+			return fmt.Errorf("openshell.uploads[%d]: %w", i, err)
+		}
+	}
 	return validateOpenShell(*c)
+}
+
+// resolveUpload makes an upload's Source an absolute host path and its Target
+// an absolute path under the sandbox home. Whether Source exists is checked
+// when it is uploaded, so a missing file only warns.
+func resolveUpload(u *OpenShellUpload, configDir string) error {
+	if strings.TrimSpace(u.Source) == "" {
+		return fmt.Errorf("source is required")
+	}
+	source, err := resolvePath(u.Source, configDir)
+	if err != nil {
+		return err
+	}
+	u.Source = source
+
+	target := strings.TrimSpace(u.Target)
+	switch {
+	case target == "":
+		return fmt.Errorf("target is required")
+	case target == "~" || strings.HasPrefix(target, "~/"):
+		target = layout.Home + strings.TrimPrefix(target, "~")
+	case !strings.HasPrefix(target, "/"):
+		return fmt.Errorf("target %q must start with ~/ or /", u.Target)
+	}
+	target = path.Clean(target)
+	if !strings.HasPrefix(target, layout.Home+"/") {
+		return fmt.Errorf("target %q must be a file inside the sandbox home (%s)", u.Target, layout.Home)
+	}
+	u.Target = target
+	return nil
 }
 
 // resolvePath expands a leading ~ to the home directory and makes a relative

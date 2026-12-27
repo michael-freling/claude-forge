@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -569,4 +570,56 @@ func TestLoad_OpenShellMountCurrentDir(t *testing.T) {
 		})
 	}
 	assert.True(t, DefaultConfig().OpenShell.MountsCurrentDir())
+}
+
+func TestLoad_OpenShellUploads(t *testing.T) {
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	tests := []struct {
+		name    string
+		yaml    string
+		want    []OpenShellUpload // with "CONFIG" replaced by the config dir
+		wantErr string
+	}{
+		{name: "absent", yaml: "openshell:\n  image: img:1\n"},
+		{
+			name: "tilde source and target",
+			yaml: "openshell:\n  uploads:\n    - source: ~/.kube/claude-forge-sandbox.yaml\n      target: ~/.kube/config\n",
+			want: []OpenShellUpload{{Source: filepath.Join(home, ".kube/claude-forge-sandbox.yaml"), Target: "/home/user/.kube/config"}},
+		},
+		{
+			name: "relative source and absolute target",
+			yaml: "openshell:\n  uploads:\n    - source: files/token\n      target: /home/user/.config/x/token\n",
+			want: []OpenShellUpload{{Source: "CONFIG/files/token", Target: "/home/user/.config/x/token"}},
+		},
+		{
+			name: "target is cleaned",
+			yaml: "openshell:\n  uploads:\n    - source: /etc/hosts\n      target: ~/a/../b//c\n",
+			want: []OpenShellUpload{{Source: "/etc/hosts", Target: "/home/user/b/c"}},
+		},
+		{name: "missing source", yaml: "openshell:\n  uploads:\n    - target: ~/x\n", wantErr: "openshell.uploads[0]: source is required"},
+		{name: "missing target", yaml: "openshell:\n  uploads:\n    - source: /etc/hosts\n", wantErr: "target is required"},
+		{name: "relative target", yaml: "openshell:\n  uploads:\n    - source: /etc/hosts\n      target: .kube/config\n", wantErr: "must start with ~/ or /"},
+		{name: "outside home", yaml: "openshell:\n  uploads:\n    - source: /etc/hosts\n      target: /etc/hosts\n", wantErr: "inside the sandbox home"},
+		{name: "escapes home", yaml: "openshell:\n  uploads:\n    - source: /etc/hosts\n      target: ~/../../etc/passwd\n", wantErr: "inside the sandbox home"},
+		{name: "home itself", yaml: "openshell:\n  uploads:\n    - source: /etc/hosts\n      target: \"~\"\n", wantErr: "inside the sandbox home"},
+		{name: "second entry", yaml: "openshell:\n  uploads:\n    - source: /etc/hosts\n      target: ~/ok\n    - source: /etc/hosts\n      target: /tmp/x\n", wantErr: "openshell.uploads[1]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tt.yaml), 0o644))
+			cfg, err := Load(dir)
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			for i := range tt.want {
+				tt.want[i].Source = strings.Replace(tt.want[i].Source, "CONFIG", dir, 1)
+			}
+			assert.Equal(t, tt.want, cfg.OpenShell.Uploads)
+		})
+	}
 }
