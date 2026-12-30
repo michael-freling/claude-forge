@@ -222,7 +222,7 @@ var groups = []group{
 	},
 	{
 		key:     "read_only",
-		summary: "read-only Go module and documentation hosts",
+		summary: "read-only Go module, documentation and service status hosts",
 		rule: func(PolicyOptions) NetworkRule {
 			return NetworkRule{
 				Name: "read-only",
@@ -235,6 +235,8 @@ var groups = []group{
 					readOnly("**.readthedocs.io"), readOnly("developer.mozilla.org"),
 					readOnly("stackoverflow.com"), readOnly("docs.docker.com"),
 					readOnly("kubernetes.io"), readOnly("docs.github.com"),
+					// Service status, to tell an outage from a local problem.
+					readOnly("www.githubstatus.com"),
 				},
 				Binaries: anyBinary,
 			}

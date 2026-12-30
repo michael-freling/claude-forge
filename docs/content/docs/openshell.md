@@ -17,7 +17,7 @@ container. It is a separate runtime with a different model from
   outside the mount reaches you through what the agent pushes.
 - **No gateway or git proxy.** Network access comes from a generated OpenShell
   policy: an allowlist of Anthropic, GitHub, PyPI, npm, AWS, GCP, Go modules
-  and a few documentation sites, which you can
+  and a few documentation and status sites, which you can
   [extend or replace](#customizing-the-network-policy). Anything else is
   blocked.
 - **Credentials never enter the sandbox.** The Claude and GitHub credentials
@@ -295,8 +295,8 @@ must run on the machine you run `start` on.
 ## Customizing the network policy
 
 The generated policy is a set of built-in groups: `claude_code`, `github`,
-`python` (PyPI), `nodejs` (npm), `aws`, `gcp`, and `read_only` (Go modules and
-documentation sites, `GET`/`HEAD`/`OPTIONS` only). There are two ways to
+`python` (PyPI), `nodejs` (npm), `aws`, `gcp`, and `read_only` (Go modules,
+documentation sites and `www.githubstatus.com`, `GET`/`HEAD`/`OPTIONS` only). There are two ways to
 change it:
 
 - **Extend it** with `openshell.policy`. `allow` hosts take any traffic,

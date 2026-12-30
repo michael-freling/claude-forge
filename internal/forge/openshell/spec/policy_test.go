@@ -128,7 +128,7 @@ func TestDescribeNetwork(t *testing.T) {
 	}{
 		{
 			name: "defaults",
-			want: "Only some hosts are reachable: Anthropic, GitHub, PyPI, npm, AWS, GCP and read-only Go module and documentation hosts.",
+			want: "Only some hosts are reachable: Anthropic, GitHub, PyPI, npm, AWS, GCP and read-only Go module, documentation and service status hosts.",
 		},
 		{
 			name: "extended",
@@ -143,7 +143,7 @@ func TestDescribeNetwork(t *testing.T) {
 		{
 			name:   "one item",
 			custom: PolicyConfig{Disable: []string{"claude_code", "github", "python", "nodejs", "aws", "gcp"}},
-			want:   "Only some hosts are reachable: read-only Go module and documentation hosts.",
+			want:   "Only some hosts are reachable: read-only Go module, documentation and service status hosts.",
 		},
 		{
 			name:   "everything disabled",
